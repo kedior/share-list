@@ -15,6 +15,7 @@ import pages/markdown
 import pages/rawhtml
 import router
 import styles/katex_css
+import styles/latin_modern_css
 import styles/modules/global_module_css
 
 // MAIN ------------------------------------------------------------------------
@@ -105,6 +106,7 @@ fn app(content: element.Element(msg)) {
     ]),
     html.body([], [
       html.style([], katex_css.css),
+      html.style([], latin_modern_css.css),
       html.style([], global_module_css.css),
       content,
     ]),
