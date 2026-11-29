@@ -13,12 +13,7 @@ const lazy_flag = "<!-- lazy start -->"
 
 pub fn view(content: String) -> Element(message) {
   let body =
-    element.unsafe_raw_html(
-      "",
-      "div",
-      [attribute.class(css.markdown)],
-      content,
-    )
+    element.unsafe_raw_html("", "div", [attribute.class(css.markdown)], content)
 
   element.fragment([
     html.style([], css.css),

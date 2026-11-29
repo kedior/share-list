@@ -14,7 +14,7 @@ const result = await build({
   minify: true,
 });
 
-let bundledJs = await result.outputs[0]?.text()!
+let bundledJs = await result.outputs[0]?.text()!;
 console.log(result);
 await rm(entryJsPath);
 
@@ -34,4 +34,3 @@ const htmlCode = `<!doctype html>
 `;
 await writeFile(entryHtmlPath, htmlCode);
 console.log(`Build complete: ${entryHtmlPath}`);
-

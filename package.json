@@ -3,11 +3,11 @@
   "type": "module",
   "private": true,
   "devDependencies": {
-    "@types/bun": "^1.4.4",
+    "@types/bun": "^1.4.5",
     "@types/upng-js": "^2.1.5"
   },
   "peerDependencies": {
-    "typescript": "^5.9.2"
+    "typescript": "^7.0.2"
   },
   "dependencies": {
     "upng-js": "^2.1.0"

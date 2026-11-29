@@ -1,9 +1,17 @@
 import ffi/ffi
 import gleam/bit_array
 import gleam/dynamic/decode
+import gleam/fetch
+import gleam/http/request
+import gleam/http/response.{type Response}
 import gleam/int
 import gleam/javascript/promise
 import gleam/json
+import gleam/list
+import gleam/option
+import gleam/result
+import gleam/string
+import gleam/uri
 import lustre/attribute as attr
 import lustre/effect.{type Effect}
 import lustre/element.{type Element}
@@ -13,6 +21,8 @@ import lustre/event
 import plinth/browser/document
 import plinth/browser/element as dom_element
 import plinth/browser/file
+import plinth/browser/location
+import plinth/browser/window
 import plinth/javascript/console
 import styles/modules/download_module_css as css
 import utils
@@ -37,9 +47,7 @@ pub type Msg {
 pub fn load(src: String, key: String) -> Effect(Msg) {
   use dispatch <- effect.from()
   let download_promise =
-    ffi.download_file(src, fn(percent) {
-      dispatch(Progress(percent))
-    })
+    fetch_with_progress(src, fn(percent) { dispatch(Progress(percent)) })
 
   let _async = {
     use res <- promise.await(download_promise)
@@ -50,6 +58,85 @@ pub fn load(src: String, key: String) -> Effect(Msg) {
     promise.resolve(Nil)
   }
   Nil
+}
+
+// 流式拉取并按百分比回报进度。src 是站内相对路径，先拼成绝对地址。
+fn fetch_with_progress(
+  src: String,
+  on_progress: fn(Int) -> Nil,
+) -> promise.Promise(Result(BitArray, Nil)) {
+  case build_request(src) {
+    Error(_) -> promise.resolve(Error(Nil))
+    Ok(req) ->
+      req
+      |> fetch.send
+      |> promise.await(fn(res) {
+        case res {
+          Ok(response) if response.status == 200 ->
+            read_response(response, on_progress)
+          _ -> promise.resolve(Error(Nil))
+        }
+      })
+  }
+}
+
+fn build_request(src: String) -> Result(request.Request(String), Nil) {
+  use parsed <- result.try(uri.parse(absolute_url(src)))
+  request.from_uri(parsed)
+}
+
+fn absolute_url(src: String) -> String {
+  let current = window.self() |> window.location
+  let dir =
+    current
+    |> location.pathname
+    |> string.split("/")
+    |> list.reverse
+    |> list.drop(1)
+    |> list.reverse
+    |> string.join("/")
+  location.origin(current) <> dir <> "/" <> src
+}
+
+fn read_response(
+  response: Response(fetch.FetchBody),
+  on_progress: fn(Int) -> Nil,
+) -> promise.Promise(Result(BitArray, Nil)) {
+  case fetch.stream_body(response) {
+    Error(_) -> promise.resolve(Error(Nil))
+    Ok(reader) ->
+      read_chunks(reader, content_length(response), 0, [], on_progress)
+  }
+}
+
+fn content_length(response: Response(fetch.FetchBody)) -> Int {
+  response.headers
+  |> list.find(fn(header) { header.0 == "content-length" })
+  |> result.map(fn(header) { header.1 |> int.parse |> result.unwrap(0) })
+  |> result.unwrap(0)
+}
+
+fn read_chunks(
+  reader: fetch.BodyReader,
+  total: Int,
+  loaded: Int,
+  chunks: List(BitArray),
+  on_progress: fn(Int) -> Nil,
+) -> promise.Promise(Result(BitArray, Nil)) {
+  use res <- promise.await(fetch.read_chunk(reader))
+  case res {
+    Error(_) -> promise.resolve(Error(Nil))
+    Ok(option.None) ->
+      promise.resolve(Ok(bit_array.concat(list.reverse(chunks))))
+    Ok(option.Some(chunk)) -> {
+      let loaded = loaded + bit_array.byte_size(chunk)
+      case total > 0 {
+        True -> on_progress(loaded * 100 / total)
+        False -> Nil
+      }
+      read_chunks(reader, total, loaded, [chunk, ..chunks], on_progress)
+    }
+  }
 }
 
 fn decode_payload(data: BitArray, key: String, dispatch: fn(Msg) -> Nil) {

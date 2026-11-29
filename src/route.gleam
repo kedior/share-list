@@ -30,14 +30,16 @@ pub fn parse(hash: String, search: String) -> Route {
   case params |> dict.get("d") |> result.unwrap("") {
     "loading" | "load" -> Loading
     "fallback" | "404" -> NotFound
-    page_type -> case source_of(params) {
-      option.None -> NotFound
-      option.Some(#(src, key)) -> case page_type {
-        "download" -> Download(src, key)
-        "html" -> RawHtml(src, key)
-        _ -> Markdown(src, key)
+    page_type ->
+      case source_of(params) {
+        option.None -> NotFound
+        option.Some(#(src, key)) ->
+          case page_type {
+            "download" -> Download(src, key)
+            "html" -> RawHtml(src, key)
+            _ -> Markdown(src, key)
+          }
       }
-    }
   }
 }
 

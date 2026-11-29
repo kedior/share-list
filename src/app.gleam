@@ -73,25 +73,21 @@ fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
       Model(..model, status: DownloadState(download.Ready(boxed_file))),
       utils.set_title_effect(boxed_file.filename),
     )
-    DownloadLoaded(Error(_)) -> #(
-      Model(..model, status: Failed),
-      effect.none(),
-    )
+    DownloadLoaded(Error(_)) -> #(Model(..model, status: Failed), effect.none())
     SaveFile -> on_save(model)
   }
 }
 
 fn on_save(model: Model) -> #(Model, Effect(Msg)) {
   case model.status {
-    DownloadState(download.Ready(boxed_file)) -> case
-      download.save(boxed_file)
-    {
-      True -> #(
-        Model(..model, status: DownloadState(download.Saved)),
-        effect.none(),
-      )
-      False -> #(Model(..model, status: Failed), effect.none())
-    }
+    DownloadState(download.Ready(boxed_file)) ->
+      case download.save(boxed_file) {
+        True -> #(
+          Model(..model, status: DownloadState(download.Saved)),
+          effect.none(),
+        )
+        False -> #(Model(..model, status: Failed), effect.none())
+      }
     _ -> #(model, effect.none())
   }
 }

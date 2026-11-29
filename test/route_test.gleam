@@ -80,8 +80,7 @@ pub fn to_href_round_trip_test() {
   ]
   routes
   |> list.each(fn(r) {
-    route.parse(route.to_href(r) |> string.drop_start(_, 1), "")
+    route.parse(route.to_href(r) |> string.drop_start(1), "")
     |> should.equal(r)
   })
 }
-

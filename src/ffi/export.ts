@@ -11,15 +11,10 @@ import {
   doDecodeDataFromImage,
   doDecryptData,
   doRenderRawHTML,
-  doDownloadFile,
 } from "./implement.js";
 
 export const domClick = (dom: HTMLElement) => {
   dom.click();
-};
-
-export const windowLocationReplace = (w: Window, url: String) => {
-  w.location.replace(url);
 };
 
 export const historyReplaceState = (url: String) => {
@@ -44,19 +39,6 @@ export const decryptData = async (
     const uint8array = encryptedData.rawBuffer;
     const data = await doDecryptData(uint8array, password);
     return new Ok(data);
-  } catch (err) {
-    console.log(err);
-    return new Error(undefined);
-  }
-};
-
-export const downloadFile = async (
-  url: String,
-  onProgress: (percent: number) => void,
-) => {
-  try {
-    const data = await doDownloadFile(url, onProgress);
-    return new Ok(toBitArray([data]));
   } catch (err) {
     console.log(err);
     return new Error(undefined);

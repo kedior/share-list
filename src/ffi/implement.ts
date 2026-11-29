@@ -74,41 +74,6 @@ export const doRenderRawHTML = (contentStr: string) => {
   }, 0);
 };
 
-export const doDownloadFile = async (
-  url: string,
-  onProgress: (percent: number) => void,
-): Promise<Uint8Array> => {
-  const response = await fetch(url);
-
-  if (!response.ok) {
-    throw new Error(`HTTP error! status: ${response.status}`);
-  }
-
-  const lengthStr = response.headers.get("Content-Length");
-  if (!lengthStr) throw new Error("unable to get file size");
-  const length = parseInt(lengthStr, 10);
-
-  const reader = response.body!.getReader();
-  const chunks: Uint8Array[] = [];
-  let loaded = 0;
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    loaded += value.length;
-    const percent = parseFloat(((loaded / length) * 100).toFixed(1));
-    onProgress(percent);
-  }
-
-  const allChunks = new Uint8Array(loaded);
-  let position = 0;
-  for (const chunk of chunks) {
-    allChunks.set(chunk, position);
-    position += chunk.length;
-  }
-  return allChunks;
-};
 // not export --------------------------------------------------------------------
 
 const extractEncryptionComponents = (encryptedData: Uint8Array) => {
