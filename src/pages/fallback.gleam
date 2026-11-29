@@ -1,12 +1,9 @@
-import lustre
 import lustre/attribute
-import lustre/effect
-import lustre/element
+import lustre/element.{type Element}
 import lustre/element/html
 import styles/modules/global_module_css as css
-import utils
 
-pub fn element() {
+pub fn view() -> Element(message) {
   element.fragment([
     html.style([], css.css),
     html.div([attribute.class(css.fallback)], [
@@ -19,17 +16,4 @@ pub fn element() {
       ]),
     ]),
   ])
-}
-
-fn init(_) -> #(Nil, effect.Effect(Nil)) {
-  #(Nil, utils.set_title_effect("404!"))
-}
-
-fn update(_model: Nil, _msg: Nil) -> #(Nil, effect.Effect(Nil)) {
-  #(Nil, effect.none())
-}
-
-pub fn register() {
-  lustre.component(init, update, fn(_model) { element() }, [])
-  |> utils.register_with_random_name
 }

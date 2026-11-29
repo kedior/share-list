@@ -2,30 +2,40 @@ import upng from "upng-js";
 
 export async function doDecodeDataFromImage(imageUrl: string) {
   const response = await fetch(imageUrl);
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}: ${imageUrl}`);
+  }
   const buffer = await response.arrayBuffer();
   const img = upng.decode(buffer);
-  const dataBuffer = upng.toRGBA8(img);
-  const data = new Uint8Array(dataBuffer[0]!);
+  const rgba = upng.toRGBA8(img)[0];
+  if (!rgba) throw new Error("图片解码失败");
+  const data = new Uint8Array(rgba);
 
-  const nibbles: number[] = [];
-  for (let i = 0; i < data.length; i += 4) {
-    nibbles.push(data[i]! & 0x0f); // R
-    nibbles.push(data[i + 1]! & 0x0f); // G
-    nibbles.push(data[i + 2]! & 0x0f); // B
-    nibbles.push(data[i + 3]! & 0x0f); // A
-  }
+  // 每个像素的四个通道各存半个字节（低 4 位），按 R G B A 的顺序拼回去。
+  // 只在需要时取，不按整张图开数组。
+  const nibbleAt = (index: number) =>
+    data[(index >> 2) * 4 + (index & 3)]! & 0x0f;
+  const byteAt = (index: number) =>
+    nibbleAt(index * 2) | (nibbleAt(index * 2 + 1) << 4);
 
-  const bytes: number[] = [];
-  for (let i = 0; i + 1 < nibbles.length; i += 2) {
-    bytes.push(nibbles[i]! | (nibbles[i + 1]! << 4));
-  }
+  if (data.length < 16) throw new Error("数据长度不足");
 
-  if (bytes.length < 4) throw new Error("数据长度不足");
+  const availableBytes = data.length >> 1;
   const dataLen =
-    bytes[0]! | (bytes[1]! << 8) | (bytes[2]! << 16) | (bytes[3]! << 24);
+    (byteAt(0) | (byteAt(1) << 8) | (byteAt(2) << 16) | (byteAt(3) << 24)) >>>
+    0;
 
-  const resultBytes = bytes.slice(4, 4 + dataLen);
-  return new Uint8Array(resultBytes);
+  if (dataLen <= 0 || dataLen > availableBytes - 4) {
+    throw new Error(
+      `数据长度不合法：声明 ${dataLen}，实际可用 ${availableBytes - 4}`,
+    );
+  }
+
+  const resultBytes = new Uint8Array(dataLen);
+  for (let i = 0; i < dataLen; i++) {
+    resultBytes[i] = byteAt(4 + i);
+  }
+  return resultBytes;
 }
 
 export const doDecryptData = async (
@@ -56,9 +66,12 @@ export const doRenderRawHTML = (contentStr: string) => {
     contentStr += refreshScript;
   }
 
-  document.open();
-  (document as any).write(contentStr);
-  document.close();
+  // 等当前这一帧的 DOM 补丁跑完再整份替换，避免和渲染时序抢。
+  setTimeout(() => {
+    document.open();
+    (document as any).write(contentStr);
+    document.close();
+  }, 0);
 };
 
 export const doDownloadFile = async (

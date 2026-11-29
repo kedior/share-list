@@ -1,4 +1,3 @@
-import type { String } from "lightningcss";
 import {
   Ok,
   Error,

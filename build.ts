@@ -20,12 +20,17 @@ await rm(entryJsPath);
 
 const safeJs = bundledJs.replace(/<\/script>/g, "<\\/script>");
 const entryHtmlPath = "./out/index.html";
-const htmlCode = `
-<!doctype html>
-  <html lang="en">
+const htmlCode = `<!doctype html>
+<html lang="zh">
+  <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>loading</title>
+  </head>
+  <body>
     <script type="module">${safeJs}</script>
-  </html>
+  </body>
+</html>
 `;
 await writeFile(entryHtmlPath, htmlCode);
 console.log(`Build complete: ${entryHtmlPath}`);

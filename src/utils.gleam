@@ -4,7 +4,6 @@ import gleam/javascript/promise
 import gleam/list
 import gleam/result
 import gleam/string
-import lustre
 import lustre/effect
 import plinth/browser/document
 
@@ -44,20 +43,12 @@ pub fn guess_title(content: String) -> String {
   |> result.unwrap("Awesome Page")
 }
 
-pub fn wrap_src(src: String) -> String {
-  let src = case src |> string.starts_with("bin/") {
-    True -> src
-    False -> "bin/" <> src
-  }
-  let src = case src |> string.ends_with(".x") {
-    True -> src <> ".png"
-    False -> src
-  }
-  let src = case src |> string.ends_with(".x.png") {
-    True -> src
-    False -> src <> ".x.png"
-  }
-  src
+// 有些 .md 里存的是整份 HTML 文档，解出来要换个页面渲染。
+pub fn is_full_html(content: String) -> Bool {
+  let head = content |> string.trim_start
+  list.any(["<!DOCTYPE html", "<!doctype html", "<html"], fn(prefix) {
+    head |> string.starts_with(prefix)
+  })
 }
 
 fn random_str(len: Int, from: String) {
@@ -80,19 +71,9 @@ const lower_strings = "abcdefghijklmnopqrstuvwxyz"
 
 const mix_strings = numbers_strings <> lower_strings
 
-fn random_component_name() {
+// 页面外面那层标签的名字，每次加载都不一样。
+pub fn random_tag_name() {
   random_str(1, lower_strings) <> "-" <> random_str(4, mix_strings)
-}
-
-pub fn register_with_random_name(component: lustre.App(Nil, model, msg)) {
-  let name = random_component_name()
-  case lustre.is_registered(name) {
-    True -> register_with_random_name(component)
-    False -> {
-      let assert Ok(Nil) = lustre.register(component, name)
-      name
-    }
-  }
 }
 
 pub fn set_title_effect(title: String) -> effect.Effect(message) {

@@ -1,21 +1,15 @@
-// IMPORTS ---------------------------------------------------------------------
 import ffi/ffi
 import gleam/bit_array
-import gleam/dict
 import gleam/dynamic/decode
 import gleam/int
 import gleam/javascript/promise
 import gleam/json
-import gleam/result
-import lustre
 import lustre/attribute as attr
-import lustre/component
 import lustre/effect.{type Effect}
 import lustre/element.{type Element}
 import lustre/element/html
 import lustre/element/svg
 import lustre/event
-import pages/fallback
 import plinth/browser/document
 import plinth/browser/element as dom_element
 import plinth/browser/file
@@ -23,146 +17,94 @@ import plinth/javascript/console
 import styles/modules/download_module_css as css
 import utils
 
-pub fn register() {
-  lustre.component(init, update, view, [
-    component.on_property_change("props", {
-      use props <- decode.map(decode.dict(decode.string, decode.string))
-      let try_parse_props = {
-        use src <- result.try(props |> dict.get("src"))
-        use key <- result.try(props |> dict.get("key"))
-        let filename =
-          props |> dict.get("filename") |> result.unwrap("unknown file")
-        Ok(Props(src, key, filename))
-      }
-      case try_parse_props {
-        Ok(props) -> PropsChange(props)
-        Error(Nil) -> InvalidProps
-      }
-    }),
-  ])
-  |> utils.register_with_random_name
-}
-
-// MODEL -----------------------------------------------------------------------
-type Status {
-  Idle
-  Downloading(percent: Int)
-  Complete
-  Failed
-  FallBack
-}
-
-type Props {
-  Props(src: String, key: String, filename: String)
-}
-
-type Model {
-  Model(status: Status, props: Props)
-}
-
-fn init(_) -> #(Model, Effect(Msg)) {
-  #(Model(Idle, Props("", "", "")), utils.set_title_effect("File Download"))
-}
-
-// UPDATE ----------------------------------------------------------------------
-
-type Msg {
-  PropsChange(Props)
-  StartDownload
-  UpdateProgress(Int)
-  DownloadSuccess
-  DownloadFailed
-  InvalidProps
-}
-
-type BoxedFile {
+pub type BoxedFile {
   BoxedFile(filename: String, base64_data: String)
 }
 
-fn triggle_download(boxed_file: BoxedFile) {
-  let decode_res = bit_array.base64_decode(boxed_file.base64_data)
-  use data <- result.try(decode_res)
-  let data_url =
-    file.new(data, boxed_file.filename)
-    |> file.create_object_url()
-  let a = document.create_element("a")
-  dom_element.set_attribute(a, "href", data_url)
-  dom_element.set_attribute(a, "download", boxed_file.filename)
-  dom_element.set_attribute(a, "style", "display: none")
-  Ok(ffi.dom_click(a))
+pub type State {
+  Reading(percent: Int)
+  Ready(file: BoxedFile)
+  Saved
+  Failed
 }
 
-fn parse_and_download(props: Props, data: BitArray, dispatch: fn(Msg) -> Nil) {
-  let url =
-    file.new(data, "data.png")
-    |> file.create_object_url()
-
-  use res <- utils.await_get_content(url, props.key)
-  case
-    {
-      use data <- result.try(res)
-      let decoder = {
-        use filename <- decode.field("filename", decode.string)
-        use base64_data <- decode.field("data", decode.string)
-        decode.success(BoxedFile(filename, base64_data))
-      }
-      case json.parse(data, decoder) {
-        Error(err) -> Error(console.log(err))
-        Ok(boxed_file) -> triggle_download(boxed_file)
-      }
-    }
-  {
-    Ok(_) -> dispatch(DownloadSuccess)
-    Error(_) -> dispatch(DownloadFailed)
-  }
-  Nil
+pub type Msg {
+  Progress(Int)
+  Loaded(Result(BoxedFile, Nil))
 }
 
-fn start_download_effect(props: Props) {
+// 先把密文拉下来解出 JSON，文件名只从这份 JSON 里来。
+pub fn load(src: String, key: String) -> Effect(Msg) {
   use dispatch <- effect.from()
   let download_promise =
-    ffi.download_file(props.src, fn(percent) {
-      dispatch(UpdateProgress(percent))
+    ffi.download_file(src, fn(percent) {
+      dispatch(Progress(percent))
     })
 
   let _async = {
     use res <- promise.await(download_promise)
     case res {
-      Ok(data) -> parse_and_download(props, data, dispatch)
-      Error(Nil) -> dispatch(DownloadFailed)
+      Ok(data) -> decode_payload(data, key, dispatch)
+      Error(Nil) -> dispatch(Loaded(Error(Nil)))
     }
     promise.resolve(Nil)
   }
   Nil
 }
 
-fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
-  case msg {
-    PropsChange(props) -> #(Model(Idle, props), effect.none())
-    StartDownload -> #(
-      Model(..model, status: Downloading(0)),
-      start_download_effect(model.props),
-    )
-    UpdateProgress(percent) -> #(
-      Model(..model, status: Downloading(percent)),
-      effect.none(),
-    )
-    DownloadFailed -> #(Model(Failed, props: model.props), effect.none())
-    DownloadSuccess -> #(Model(..model, status: Complete), effect.none())
-    InvalidProps -> #(
-      Model(..model, status: FallBack),
-      utils.set_title_effect("404!"),
-    )
+fn decode_payload(data: BitArray, key: String, dispatch: fn(Msg) -> Nil) {
+  let url =
+    file.new(data, "data.png")
+    |> file.create_object_url()
+
+  utils.await_get_content(url, key, fn(res) {
+    case res {
+      Ok(text) -> dispatch(Loaded(parse_payload(text)))
+      Error(_) -> dispatch(Loaded(Error(Nil)))
+    }
+  })
+}
+
+fn parse_payload(text: String) -> Result(BoxedFile, Nil) {
+  let decoder = {
+    use filename <- decode.field("filename", decode.string)
+    use base64_data <- decode.field("data", decode.string)
+    decode.success(BoxedFile(filename, base64_data))
+  }
+  case json.parse(text, decoder) {
+    Ok(boxed_file) -> Ok(boxed_file)
+    Error(err) -> {
+      console.log(err)
+      Error(Nil)
+    }
   }
 }
 
-// VIEW ------------------------------------------------------------------------
+pub fn save(boxed: BoxedFile) -> Bool {
+  case boxed {
+    BoxedFile(filename, base64_data) ->
+      case bit_array.base64_decode(base64_data) {
+        Ok(data) -> {
+          let data_url =
+            file.new(data, filename)
+            |> file.create_object_url()
+          let a = document.create_element("a")
+          dom_element.set_attribute(a, "href", data_url)
+          dom_element.set_attribute(a, "download", filename)
+          dom_element.set_attribute(a, "style", "display: none")
+          ffi.dom_click(a)
+          True
+        }
+        Error(_) -> False
+      }
+  }
+}
 
-fn btn_text(str: String) {
+fn btn_text(str: String) -> Element(message) {
   html.span([attr.class(css.btn_text)], [html.text(str)])
 }
 
-fn download_svg() {
+fn download_svg() -> Element(message) {
   svg.svg(
     [
       attr.attribute("xmlns", svg.namespace),
@@ -179,7 +121,7 @@ fn download_svg() {
   )
 }
 
-fn complete_svg() {
+fn complete_svg() -> Element(message) {
   svg.svg(
     [
       attr.attribute("viewBox", "0 -960 960 960"),
@@ -196,7 +138,7 @@ fn complete_svg() {
   )
 }
 
-fn failed_svg() {
+fn failed_svg() -> Element(message) {
   svg.svg(
     [
       attr.attribute("viewBox", "0 -960 960 960"),
@@ -213,15 +155,17 @@ fn failed_svg() {
   )
 }
 
-fn button_view(model: Model) {
+fn button_view(state: State, on_click: message) -> Element(message) {
+  let disabled = case state {
+    Ready(_) -> False
+    _ -> True
+  }
+
   html.button(
     [
       attr.class(css.download_btn),
-      attr.disabled(case model.status {
-        Failed | Downloading(_) | Complete -> True
-        _ -> False
-      }),
-      event.on_click(StartDownload),
+      attr.disabled(disabled),
+      event.on_click(on_click),
     ],
     [
       html.div(
@@ -229,16 +173,16 @@ fn button_view(model: Model) {
           attr.class(
             css.progress_layer
             <> {
-              case model.status {
+              case state {
                 Failed -> " " <> css.failed
-                Complete -> " " <> css.complete
+                Saved -> " " <> css.complete
                 _ -> ""
               }
             },
           ),
           attr.style("width", {
-            case model.status {
-              Downloading(percent) -> int.to_string(percent) <> "%"
+            case state {
+              Reading(percent) -> int.to_string(percent) <> "%"
               _ -> "100%"
             }
           }),
@@ -246,31 +190,30 @@ fn button_view(model: Model) {
         [],
       ),
       {
-        case model.status {
-          Idle -> element.fragment([download_svg(), btn_text("Download")])
-          Downloading(percent) -> btn_text(int.to_string(percent) <> "%")
-          Complete -> element.fragment([complete_svg(), btn_text("Complete!")])
-          _ -> element.fragment([failed_svg(), btn_text("Failed")])
+        case state {
+          Reading(percent) -> btn_text(int.to_string(percent) <> "%")
+          Ready(_) -> element.fragment([download_svg(), btn_text("Download")])
+          Saved -> element.fragment([complete_svg(), btn_text("Complete!")])
+          Failed -> element.fragment([failed_svg(), btn_text("Failed")])
         }
       },
     ],
   )
 }
 
-fn real_view(model: Model) {
-  html.div([attr.class(css.file_card)], [
-    html.div([attr.class(css.file_name)], [html.text(model.props.filename)]),
-    button_view(model),
-  ])
-}
-
-fn view(model: Model) -> Element(Msg) {
-  case model.status {
-    FallBack -> fallback.element()
-    _ ->
-      element.fragment([
-        html.style([], css.css),
-        html.div([attr.class(css.container)], [real_view(model)]),
-      ])
+pub fn view(state: State, on_click: message) -> Element(message) {
+  let name = case state {
+    Ready(file) -> file.filename
+    _ -> ""
   }
+
+  element.fragment([
+    html.style([], css.css),
+    html.div([attr.class(css.container)], [
+      html.div([attr.class(css.file_card)], [
+        html.div([attr.class(css.file_name)], [html.text(name)]),
+        button_view(state, on_click),
+      ]),
+    ]),
+  ])
 }
